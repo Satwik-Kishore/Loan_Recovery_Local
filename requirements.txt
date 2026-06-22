@@ -1,0 +1,7 @@
+requests
+python-dotenv
+PyAudio
+fastapi
+uvicorn[standard]
+numpy
+pydub

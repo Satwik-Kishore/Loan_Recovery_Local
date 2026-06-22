@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Priya — EMI Recovery Agent</title>
+  <link rel="icon" href="data:," />
+  <style>
+    :root { color-scheme: dark; --bg:#0a0e1a; --panel:#111827; --panel2:#1a2234; --line:#26364f; --text:#e2e8f0; --muted:#94a3b8; --blue:#3b82f6; --green:#22c55e; --red:#ef4444; }
+    * { box-sizing: border-box; }
+    body { margin:0; height:100vh; display:grid; grid-template-columns:340px 1fr; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); }
+    aside { padding:18px; background:var(--panel); border-right:1px solid var(--line); overflow:auto; }
+    main { display:flex; flex-direction:column; min-width:0; }
+    header { padding:16px 20px; background:var(--panel); border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+    h1 { font-size:18px; margin:0; }
+    .sub { color:var(--muted); font-size:12px; margin-top:4px; }
+    label { display:block; color:var(--muted); font-size:12px; margin:12px 0 5px; }
+    input, textarea { width:100%; border:1px solid var(--line); background:#090d17; color:var(--text); border-radius:9px; padding:9px 10px; }
+    textarea { min-height:120px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+    button { border:0; border-radius:9px; padding:10px 13px; font-weight:700; cursor:pointer; color:white; background:var(--blue); }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    .danger { background:var(--red); }
+    .ghost { background:var(--panel2); border:1px solid var(--line); }
+    .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+    .status { margin-top:14px; padding:12px; border:1px solid var(--line); background:var(--panel2); border-radius:12px; color:var(--muted); font-size:13px; }
+    #transcript { flex:1; overflow:auto; padding:18px; display:flex; flex-direction:column; gap:10px; }
+    .msg { max-width:75%; padding:11px 14px; border-radius:14px; line-height:1.45; white-space:pre-wrap; }
+    .bot { align-self:flex-start; background:#0c2340; border:1px solid #1e3a5f; }
+    .customer { align-self:flex-end; background:var(--panel2); border:1px solid var(--line); }
+    .system { align-self:center; background:#2a1a00; color:#fde68a; border:1px solid #5a3d00; font-size:12px; }
+    footer { padding:14px 18px; border-top:1px solid var(--line); background:var(--panel); display:flex; gap:8px; }
+    footer input { flex:1; }
+    .meter { height:8px; background:#090d17; border:1px solid var(--line); border-radius:99px; overflow:hidden; margin-top:10px; }
+    #level { height:100%; width:0; background:var(--green); }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>Priya voice call</h1>
+    <div class="sub">Browser mic → WebSocket → STT → LLM → TTS → browser speaker</div>
+
+    <label>First name</label>
+    <input id="firstName" value="Rahul" />
+    <label>Loan ID</label>
+    <input id="loanId" value="701" />
+    <label>Due amount</label>
+    <input id="dueAmount" value="2500" />
+    <label>Max PTP extension days</label>
+    <input id="maxExt" value="3" />
+    <label>Optional full customer JSON</label>
+    <textarea id="customerJson" spellcheck="false"></textarea>
+
+    <div class="row">
+      <button id="startBtn">Start call</button>
+      <button id="stopBtn" class="danger" disabled>Stop</button>
+    </div>
+    <div class="row">
+      <button id="micBtn" class="ghost" disabled>Start mic</button>
+      <button id="clearBtn" class="ghost">Clear</button>
+    </div>
+    <div class="meter"><div id="level"></div></div>
+    <div id="status" class="status">Disconnected</div>
+  </aside>
+
+  <main>
+    <header>
+      <div>
+        <h1>Live transcript</h1>
+        <div class="sub" id="callMeta">No active call</div>
+      </div>
+      <div class="sub" id="latency"></div>
+    </header>
+    <div id="transcript"></div>
+    <footer>
+      <input id="textInput" placeholder="Type customer reply for testing..." disabled />
+      <button id="sendText" disabled>Send</button>
+    </footer>
+  </main>
+
+  <script>
+    let ws, audioCtx, mediaStream, processor, source;
+    let micOn = false;
+    let playbackQueue = Promise.resolve();
+    const $ = id => document.getElementById(id);
+
+    function logStatus(s) { $("status").textContent = s; }
+    function wsOpen() { return ws && ws.readyState === WebSocket.OPEN; }
+    function safeSend(payload) {
+      if (!wsOpen()) {
+        logStatus("WebSocket is not connected. Start the call again.");
+        return false;
+      }
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    function addMsg(speaker, text) {
+      const div = document.createElement("div");
+      div.className = "msg " + (speaker || "system");
+      div.textContent = text;
+      $("transcript").appendChild(div);
+      $("transcript").scrollTop = $("transcript").scrollHeight;
+    }
+    function customerData() {
+      const raw = $("customerJson").value.trim();
+      if (raw) return JSON.parse(raw);
+      return {
+        first_name: $("firstName").value.trim(),
+        customer_name: $("firstName").value.trim(),
+        loan_id: $("loanId").value.trim(),
+        due_amount: Number($("dueAmount").value || 0),
+        installment_amount: Number($("dueAmount").value || 0),
+        Max_ptp_extension: Number($("maxExt").value || 3),
+        account_number: "LOAN-" + $("loanId").value.trim()
+      };
+    }
+    function wsUrl() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      return proto + "//" + location.host + "/ws/call";
+    }
+    function setConnected(on) {
+      $("startBtn").disabled = on;
+      $("stopBtn").disabled = !on;
+      $("micBtn").disabled = !on;
+      $("textInput").disabled = !on;
+      $("sendText").disabled = !on;
+    }
+    async function playWavBase64(b64) {
+      playbackQueue = playbackQueue.then(async () => {
+        if (!audioCtx) audioCtx = new AudioContext();
+        safeSend({type:"playback_started"});
+        const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+        const buffer = await audioCtx.decodeAudioData(bytes.buffer.slice(0));
+        const src = audioCtx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(audioCtx.destination);
+        await new Promise(resolve => { src.onended = resolve; src.start(); });
+        safeSend({type:"playback_ended"});
+      }).catch(err => addMsg("system", "Playback error: " + err.message));
+    }
+    function floatTo16BitPCM(float32) {
+      const out = new Int16Array(float32.length);
+      for (let i=0; i<float32.length; i++) {
+        const s = Math.max(-1, Math.min(1, float32[i]));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      return out;
+    }
+    function downsample(buffer, inRate, outRate=16000) {
+      if (inRate === outRate) return buffer;
+      const ratio = inRate / outRate;
+      const len = Math.round(buffer.length / ratio);
+      const out = new Float32Array(len);
+      for (let i=0; i<len; i++) out[i] = buffer[Math.floor(i * ratio)] || 0;
+      return out;
+    }
+    function b64ArrayBuffer(buf) {
+      let binary = "";
+      const bytes = new Uint8Array(buf);
+      for (let i=0; i<bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary);
+    }
+    async function startMic() {
+      if (micOn) return stopMic();
+      if (!wsOpen()) {
+        addMsg("system", "Start the call first. The WebSocket is not connected.");
+        return;
+      }
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        const msg = (
+          "Mic access is blocked by the browser because this page is not in a secure context. " +
+          "Open it as http://localhost:8000/call on the same machine, or use HTTPS if opening from another device/IP."
+        );
+        addMsg("system", msg);
+        logStatus("Mic blocked: use localhost or HTTPS");
+        return;
+      }
+      try {
+        audioCtx = audioCtx || new AudioContext();
+        mediaStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+      } catch (err) {
+        addMsg("system", "Mic permission failed: " + (err.message || err.name || err));
+        logStatus("Mic permission failed");
+        return;
+      }
+      source = audioCtx.createMediaStreamSource(mediaStream);
+      processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      source.connect(processor);
+      processor.connect(audioCtx.destination);
+      processor.onaudioprocess = e => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        const input = e.inputBuffer.getChannelData(0);
+        let sum = 0; for (const x of input) sum += x*x;
+        $("level").style.width = Math.min(100, Math.sqrt(sum / input.length) * 500) + "%";
+        const pcm = floatTo16BitPCM(downsample(input, audioCtx.sampleRate, 16000));
+        safeSend({type:"audio_chunk", audio:b64ArrayBuffer(pcm.buffer)});
+      };
+      micOn = true;
+      $("micBtn").textContent = "Stop mic";
+      logStatus("Mic streaming");
+    }
+    function stopMic() {
+      processor?.disconnect(); source?.disconnect();
+      mediaStream?.getTracks().forEach(t => t.stop());
+      micOn = false;
+      $("micBtn").textContent = "Start mic";
+      $("level").style.width = "0";
+      logStatus(wsOpen() ? "Connected" : "Disconnected");
+    }
+    $("startBtn").onclick = () => {
+      try {
+        ws = new WebSocket(wsUrl());
+        ws.onopen = () => { setConnected(true); safeSend({type:"start", customer_data:customerData()}); logStatus("Connected"); };
+        ws.onclose = () => { setConnected(false); stopMic(); logStatus("Disconnected"); };
+        ws.onerror = () => logStatus("WebSocket error");
+        ws.onmessage = ev => {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "call_started") $("callMeta").textContent = "Call " + msg.call_id + " · " + msg.source;
+          if (msg.type === "bot_text") addMsg("bot", msg.text);
+          if (msg.type === "bot_text_chunk") addMsg("bot", msg.text);
+          if (msg.type === "transcript") addMsg(msg.speaker, msg.text);
+          if (msg.type === "bot_audio_wav" || msg.type === "bot_audio_chunk" || msg.type === "filler_audio_wav") playWavBase64(msg.audio);
+          if (msg.type === "latency") $("latency").textContent = msg.phase + ": " + msg.ms + "ms";
+          if (msg.type === "stop_playback") playbackQueue = Promise.resolve();
+          if (msg.type === "call_ended") { addMsg("system", "Call ended: " + (msg.outcome || "done")); stopMic(); }
+          if (msg.type === "error") addMsg("system", "Error: " + (msg.message || msg.where));
+        };
+      } catch (e) { addMsg("system", e.message); }
+    };
+    $("stopBtn").onclick = () => safeSend({type:"stop"});
+    $("micBtn").onclick = startMic;
+    $("clearBtn").onclick = () => $("transcript").innerHTML = "";
+    $("sendText").onclick = () => {
+      const text = $("textInput").value.trim();
+      if (!text) return;
+      $("textInput").value = "";
+      safeSend({type:"text", text});
+    };
+    $("textInput").addEventListener("keydown", e => { if (e.key === "Enter") $("sendText").click(); });
+  </script>
+</body>
+</html>
