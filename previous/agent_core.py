@@ -78,7 +78,7 @@ def normalize_customer(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_customers(data_file: str | Path = DATA_FILE) -> list[dict[str, Any]]:
-    path = Path(data_file)
+    path = Path(data_file) 
     if not path.exists():
         return [
             normalize_customer(
@@ -193,7 +193,7 @@ class RecoveryAgentSession:
     def start(self) -> dict[str, Any]:
         opening = (
             f"Hello, am I speaking with {self.customer_name}? "
-            "This is Priya calling from the collections team. "
+            "This is Priya calling from the EMI club.  8 "
             "Could you confirm you are the account holder?"
         )
         self.history.append({"role": "assistant", "content": opening})
@@ -555,7 +555,7 @@ LANGUAGE: {language_rule}
             offer_date = self.compute_due_date(offer_days)
             s["ptp_offer_presented_days"] = offer_days
             s["ptp_offer_presented_date"] = offer_date
-            return f"I understand. I can offer a {offer_days}-day extension, making the payment due on {offer_date}. Would you like to accept this arrangement?"
+            return f"I understand. I can offer a {offer_days} day extension, making the payment due on {offer_date}. Would you like to accept this arrangement?"
         if s["stage"] == "NEGOTIATE":
             return f"I understand you need more time, but according to policy I can offer only {self.max_ptp_extension} days, due {self.fixed_ptp_date}. Can you accept this maximum extension?"
         if s["stage"] == "ESCALATION":
@@ -565,7 +565,7 @@ LANGUAGE: {language_rule}
             return self._template_reply()
         if s["stage"] == "PTP_CONFIRMATION":
             amt = s["ptp_amount"] or self.due_amount
-            return f"Just to confirm — you'll pay ₹{amt} {self.date_label(s['ptp_date'])}. Is that correct?"
+            return f"Just to confirm — you'll pay ₹{amt} on {self.date_label(s['ptp_date'])}. Is that correct?"
         return None
 
     def handle_user_text(self, customer_input: str) -> dict[str, Any]:
@@ -725,7 +725,7 @@ LANGUAGE: {language_rule}
         Templated/safety stages are already deterministic. For now we run the
         policy turn once, then split the final reply into sentences; the server
         still synthesizes/sends sentence chunks progressively.
-        """
+        """                                                                                                                           
         result = self.handle_user_text(customer_input)
         text = result.get("bot_text", "")
         for part in self.split_reply_sentences(text):

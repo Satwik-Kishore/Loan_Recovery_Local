@@ -47,11 +47,13 @@ local_settings.py
 logs/
 *.log
 *.jsonl
+*.gguf
 
 # Runtime call artifacts
 notes/
 call_recordings/
 dynamic_call_records/
+debug_audio/
 recordings/
 input_vad.wav
 

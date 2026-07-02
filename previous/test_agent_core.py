@@ -15,7 +15,7 @@ class FakeLLM:
 def session_at(stage, **state):
     session = RecoveryAgentSession(
         {"customer_name": "Rahul", "first_name": "Rahul", "due_amount": 2500, "max_ptp_extension": 3},
-        llm=FakeLLM(),
+        llm=FakeLLM(),                      
     )
     session.state.update({"verified": True, "stage": stage, "customer_reason": "OTHER", **state})
     return session
@@ -30,7 +30,7 @@ class RepaymentFlowTests(unittest.TestCase):
 
     def test_today_refusal_asks_for_current_reason_before_extension(self):
         session = session_at("ASK_TODAY", last_prompt_stage="ASK_TODAY")
-        result = session.handle_user_text("No, I cannot.")
+        result = session.handle_user_text("No, I cannot.") 
         self.assertEqual(result["state"]["stage"], "TODAY_REFUSAL_REASON")
         self.assertIsNone(result["state"]["customer_reason"])
 

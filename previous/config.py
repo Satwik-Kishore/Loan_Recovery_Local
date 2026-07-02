@@ -13,7 +13,7 @@ BASE_DIR = Path(__file__).parent.resolve()
 DATA_FILE = BASE_DIR / "data.json"
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:14b-instruct")
 OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))
 OLLAMA_OPTIONS = {
@@ -50,3 +50,4 @@ FAN_FILE = Path(os.getenv("FAN_FILE", str(BASE_DIR / "fan.mp3")))
 HONK_FILE = Path(os.getenv("HONK_FILE", str(BASE_DIR / "honk.mp3")))
 FAN_VOLUME = float(os.getenv("FAN_VOLUME", "0.08"))
 HONK_VOLUME = float(os.getenv("HONK_VOLUME", "0.10"))
+
